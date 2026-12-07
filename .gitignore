@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+.env
+backend/uploads/
+backend/generated_audio/
+backend/tests/test_medibridge.db
+mobile/.dart_tool/
+mobile/build/
+.pytest_cache/

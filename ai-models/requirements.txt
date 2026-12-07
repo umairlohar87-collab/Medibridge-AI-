@@ -1,0 +1,9 @@
+pillow>=10.0.0
+rapidfuzz>=3.6.0
+httpx>=0.27.0
+gTTS>=2.5.1
+# Optional heavy/native OCR & local NMT engines (enable in full ML deployments):
+# pytesseract>=0.3.10
+# easyocr>=1.7.1
+# transformers>=4.40.0
+# sentencepiece>=0.2.0

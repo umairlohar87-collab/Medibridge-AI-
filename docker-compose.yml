@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: medibridge-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-medibridge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medibridge_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-medibridge}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-medibridge} -d ${POSTGRES_DB:-medibridge}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: medibridge-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-medibridge}:${POSTGRES_PASSWORD:-medibridge_secret}@db:5432/${POSTGRES_DB:-medibridge}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-medibridge-jwt-secret-change-in-prod}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      OCR_ENGINE: ${OCR_ENGINE:-auto}
+      TRANSLATION_PROVIDER: ${TRANSLATION_PROVIDER:-dictionary}
+      LLM_PROVIDER: ${LLM_PROVIDER:-rule_based}
+      TTS_PROVIDER: ${TTS_PROVIDER:-gtts}
+      GOOGLE_TRANSLATE_API_KEY: ${GOOGLE_TRANSLATE_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./ai-models:/app/ai-models
+      - ./database:/app/database
+      - backend_uploads:/app/backend/uploads
+      - backend_audio:/app/backend/generated_audio
+
+volumes:
+  postgres_data:
+  backend_uploads:
+  backend_audio:
