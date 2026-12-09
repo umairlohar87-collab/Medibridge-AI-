@@ -12,6 +12,23 @@ from medibridge_ai.prescription_parser import parse_prescription
 from medibridge_ai.translator import translate_text
 from medibridge_ai.tts_engine import synthesize_speech
 
+# Shown when no OCR engine could read an uploaded photo. The app must ask the user to type the text
+# instead of showing a guessed result.
+OCR_UNAVAILABLE_NOTICE = {
+    "en": "We could not read text from this photo (no OCR engine is installed on the server, or the photo is unclear). Please type the text from the label below.",
+    "ur": "اس تصویر سے متن نہیں پڑھا جا سکا۔ براہ کرم لیبل پر لکھا ہوا متن نیچے ٹائپ کریں۔",
+    "sd": "هن تصوير مان لکت پڙهي نه سگهي. مهرباني ڪري ليبل تي لکيل لکت هيٺ ٽائيپ ڪريو.",
+}
+
+
+def _ocr_notice(ocr, language: str) -> Dict[str, Any]:
+    needs_manual = not (ocr.raw_text or "").strip()
+    return {
+        "needs_manual_input": needs_manual,
+        "notice": OCR_UNAVAILABLE_NOTICE.get(language, OCR_UNAVAILABLE_NOTICE["en"]) if needs_manual else None,
+        "is_demo_sample": ocr.engine_used == "mock_fallback",
+    }
+
 
 class MediBridgeAIPipeline:
     """High-level coordinator combining OCR, DRAP matching, simplification, translation, and TTS."""
@@ -49,6 +66,7 @@ class MediBridgeAIPipeline:
         )
         match = match_medicine(ocr.raw_text, catalog=catalog)
         localized = self._localize_medicine_match(match, language)
+        status_info = _ocr_notice(ocr, language)
 
         tts_summary = (
             f"{match.brand_name} ({match.generic_name}). "
@@ -56,6 +74,7 @@ class MediBridgeAIPipeline:
         )
 
         return {
+            **status_info,
             "ocr": {
                 "raw_text": ocr.raw_text,
                 "engine_used": ocr.engine_used,
@@ -99,6 +118,7 @@ class MediBridgeAIPipeline:
         )
         parsed = parse_prescription(ocr.raw_text, language=language, catalog=catalog)
         return {
+            **_ocr_notice(ocr, language),
             "ocr": {
                 "raw_text": ocr.raw_text,
                 "engine_used": ocr.engine_used,
@@ -128,6 +148,7 @@ class MediBridgeAIPipeline:
             for b in parsed.biomarkers
         )
         return {
+            **_ocr_notice(ocr, language),
             "ocr": {
                 "raw_text": ocr.raw_text,
                 "engine_used": ocr.engine_used,

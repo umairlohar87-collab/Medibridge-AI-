@@ -5,9 +5,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
 
 LanguageCode = Literal["en", "ur", "sd"]
+
+_HHMM = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validate_schedule_times(times: Optional[List[str]]) -> Optional[List[str]]:
+    if times is None:
+        return None
+    cleaned = [t.strip() for t in times]
+    if not cleaned or len(cleaned) > 8:
+        raise ValueError("Provide between 1 and 8 reminder times.")
+    bad = [t for t in cleaned if not _HHMM.match(t)]
+    if bad:
+        raise ValueError(f"Reminder times must use 24-hour HH:MM format (invalid: {', '.join(bad)}).")
+    return sorted(set(cleaned))
 RecordType = Literal["scan", "prescription", "lab"]
 
 
@@ -94,11 +110,21 @@ class ReminderCreateRequest(BaseModel):
     schedule_times: List[str] = Field(default_factory=lambda: ["08:00", "20:00"])
     duration_days: int = Field(default=5, ge=1, le=365)
 
+    @field_validator("schedule_times")
+    @classmethod
+    def _check_times(cls, v):
+        return _validate_schedule_times(v)
+
 
 class ReminderUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
     schedule_times: Optional[List[str]] = None
     duration_days: Optional[int] = Field(default=None, ge=1, le=365)
+
+    @field_validator("schedule_times")
+    @classmethod
+    def _check_times(cls, v):
+        return _validate_schedule_times(v)
 
 
 class ReminderResponse(BaseModel):

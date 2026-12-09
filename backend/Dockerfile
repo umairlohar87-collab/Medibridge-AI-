@@ -26,4 +26,5 @@ ENV PYTHONPATH=/app/backend:/app/ai-models:/app/database
 WORKDIR /app/backend
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Hosting platforms (Render, Railway) pass the port in $PORT; default 8000 for local/Compose.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]

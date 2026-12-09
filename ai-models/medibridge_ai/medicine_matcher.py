@@ -47,9 +47,26 @@ _DOSAGE_STOPWORDS = re.compile(
 
 
 def _normalize_name(text: str) -> str:
-    cleaned = _DOSAGE_STOPWORDS.sub(" ", text or "")
+    # Split glued strengths ("500mg" -> "500 mg") so units are stripped and numbers isolated.
+    cleaned = re.sub(r"(\d)([a-zA-Z])", r"\1 \2", text or "")
+    cleaned = _DOSAGE_STOPWORDS.sub(" ", cleaned)
     cleaned = re.sub(r"[^a-zA-Z0-9\s]+", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+_NUMERIC_TOKEN = re.compile(r"\b\d+(?:\.\d+)?\b")
+
+
+def _name_only(text: str) -> str:
+    """Normalized name with strengths/numbers removed."""
+    return re.sub(r"\s+", " ", _NUMERIC_TOKEN.sub(" ", text or "")).strip()
+
+
+def _contains_phrase(haystack: str, phrase: str) -> bool:
+    """Whole-word containment, so a short brand like 'cac' does not match inside 'cactus'."""
+    if not phrase:
+        return False
+    return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", haystack) is not None
 
 
 def _item_to_dict(item: Any) -> Dict[str, Any]:
@@ -89,25 +106,31 @@ def _score_candidate(query_text: str, candidate: Dict[str, Any]) -> float:
     if not q_full:
         return 0.0
 
-    # Exact substring boost (critical for multi-line OCR text from a medicine strip)
-    if brand_norm and brand_norm in q_norm:
+    # Exact whole-word phrase boost (critical for multi-line OCR text from a medicine strip)
+    if _contains_phrase(q_norm, brand_norm):
         return 98.0
-    if generic_norm and generic_norm in q_norm:
+    if _contains_phrase(q_norm, generic_norm):
         return 93.0
+
+    # Fuzzy scoring compares names only: a shared strength such as "20mg" must never create a match.
+    q_name = _name_only(q_norm)
+    brand_name = _name_only(brand_norm)
+    generic_name = _name_only(generic_norm)
+    if not q_name:
+        return 0.0
 
     lines = [ln.strip() for ln in re.split(r"[\r\n,;]+", q_full) if ln.strip()]
     best = max(
-        fuzz.token_set_ratio(q_full, brand_full),
-        fuzz.token_set_ratio(q_full, candidate["generic_name"].lower()) * 0.96,
-        fuzz.partial_ratio(q_norm, brand_norm) if q_norm and brand_norm else 0.0,
+        fuzz.token_set_ratio(q_name, brand_name),
+        fuzz.token_set_ratio(q_name, generic_name) * 0.96,
     )
     for line in lines[:8]:
-        ln_norm = _normalize_name(line)
+        ln_norm = _name_only(_normalize_name(line))
         if not ln_norm:
             continue
         line_score = max(
-            fuzz.WRatio(ln_norm, brand_norm),
-            fuzz.WRatio(ln_norm, generic_norm) * 0.95,
+            fuzz.WRatio(ln_norm, brand_name),
+            fuzz.WRatio(ln_norm, generic_name) * 0.95,
         )
         if line_score > best:
             best = line_score
@@ -117,7 +140,7 @@ def _score_candidate(query_text: str, candidate: Dict[str, Any]) -> float:
 def match_medicine(
     query_text: str,
     catalog: Optional[Iterable[Any]] = None,
-    min_score: float = 58.0,
+    min_score: float = 70.0,
 ) -> MedicineMatchResult:
     """Match OCR text or user query against DRAP medicine records."""
     items = [_item_to_dict(c) for c in (catalog if catalog is not None else MEDICINES_SEED)]
@@ -194,7 +217,7 @@ def search_medicines(
     scored = []
     for it in items:
         s = _score_candidate(query, it)
-        if s >= 45.0:
+        if s >= 60.0:
             scored.append((s, it))
     scored.sort(key=lambda pair: pair[0], reverse=True)
 

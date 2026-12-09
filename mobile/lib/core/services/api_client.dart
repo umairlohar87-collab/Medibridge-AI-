@@ -29,7 +29,7 @@ class ApiClient {
     if (_authToken != null && _authToken!.isNotEmpty) return _authToken;
     try {
       final resp = await _dio.post('/auth/guest', data: {
-        'device_id': 'mobile_local_device',
+        'device_id': OfflineCacheService.getOrCreateDeviceId(),
         'preferred_language': preferredLanguage,
       });
       final token = resp.data['access_token'] as String?;
@@ -192,12 +192,17 @@ class ApiClient {
     } catch (_) {}
   }
 
-  Future<void> deleteMyData() async {
+  /// Purges local data, then server data. Returns false when the server purge failed, so the
+  /// UI does not claim the user's records were erased when they were not.
+  Future<bool> deleteMyData() async {
     await OfflineCacheService.purgeAllLocalHealthData();
     try {
       await ensureGuestSession(OfflineCacheService.getLanguage());
       await _dio.delete('/auth/me/data');
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Map<String, dynamic>> createReminder({

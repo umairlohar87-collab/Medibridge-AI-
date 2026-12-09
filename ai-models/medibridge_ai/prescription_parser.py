@@ -44,6 +44,10 @@ _FREQ_MAP = {
     "tds": ("1+1+1", 3, ["08:00", "14:00", "20:00"]),
     "tid": ("1+1+1", 3, ["08:00", "14:00", "20:00"]),
     "thrice daily": ("1+1+1", 3, ["08:00", "14:00", "20:00"]),
+    "once a day": ("1+0+0", 1, ["08:00"]),
+    "twice a day": ("1+0+1", 2, ["08:00", "20:00"]),
+    "three times a day": ("1+1+1", 3, ["08:00", "14:00", "20:00"]),
+    "thrice a day": ("1+1+1", 3, ["08:00", "14:00", "20:00"]),
     "qid": ("1+1+1+1", 4, ["08:00", "12:00", "16:00", "20:00"]),
     "hs": ("0+0+1", 1, ["22:00"]),
     "bedtime": ("0+0+1", 1, ["22:00"]),
@@ -76,7 +80,10 @@ def _extract_schedule(line: str) -> tuple[str, int, List[str]]:
 
 def _extract_meal_instruction(line: str) -> str:
     lower = line.lower()
-    if any(k in lower for k in ("before meal", "before food", "before breakfast", "ac", "empty stomach")):
+    # "ac" (ante cibum) must be a whole word: as a substring it matched "Clavulanic Acid", "Cac-1000"...
+    if any(k in lower for k in ("before meal", "before food", "before breakfast", "empty stomach")) or re.search(
+        r"\ba\.?c\.?(?![a-z])", lower
+    ):
         return "before meal"
     if any(k in lower for k in ("with meal", "with food")):
         return "with meal"
@@ -128,7 +135,11 @@ def _is_medicine_line(line: str) -> bool:
     if lower.startswith(("dr.", "dr ", "patient", "name:", "age:", "date:", "rx", "diagnosis", "clinic", "hospital")):
         return False
     has_med_marker = bool(
-        re.search(r"^\d+[.)]|tab|cap|syp|inj|mg|mcg|ml|[0-9]\+[0-9]\+[0-9]|\b(od|bd|tds|qid|sos|hs)\b", lower)
+        re.search(
+            r"^\d+[.)]|tab|cap|syp|inj|mg|mcg|ml|[0-9]\+[0-9]\+[0-9]|\b(od|bd|tds|qid|sos|hs)\b"
+            r"|\b(once|twice|thrice|three times)\s+(a\s+day|daily)\b",
+            lower,
+        )
     )
     return has_med_marker
 
@@ -159,7 +170,7 @@ def parse_prescription(
         # Remove trailing schedule/duration tokens to sharpen medicine name lookup
         name_probe = _PLUS_PATTERN_RE.sub("", cleaned_for_match)
         name_probe = _DURATION_RE.sub("", name_probe)
-        match = match_medicine(name_probe, catalog=catalog, min_score=55.0)
+        match = match_medicine(name_probe, catalog=catalog, min_score=70.0)
 
         med_display = match.brand_name if match.matched else re.sub(r"^(tab|tablet|cap|capsule|syp|syrup|inj)\.?\s+", "", name_probe, flags=re.IGNORECASE).split("  ")[0][:60].strip()
         generic_display = match.generic_name if match.matched else "Verify generic name"

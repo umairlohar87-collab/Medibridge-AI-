@@ -80,9 +80,17 @@ class StorageService:
             "headers": {"Content-Type": content_type},
         }
 
+    def _safe_local_path(self, key: str) -> Path:
+        """Resolve a key inside the upload dir; reject absolute paths, drive letters and traversal."""
+        root = Path(self.settings.local_upload_dir).resolve()
+        target = (root / key.lstrip("/\\")).resolve()
+        if root != target and root not in target.parents:
+            raise ValueError("Invalid storage key.")
+        return target
+
     def save_local_bytes(self, object_key: str, data: bytes) -> str:
         clean_key = object_key.lstrip("/").replace("..", "")
-        target = Path(self.settings.local_upload_dir) / clean_key
+        target = self._safe_local_path(clean_key)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return f"local://{clean_key}"
@@ -94,7 +102,10 @@ class StorageService:
 
         if file_url.startswith("local://"):
             rel = file_url.removeprefix("local://").lstrip("/").replace("..", "")
-            target = Path(self.settings.local_upload_dir) / rel
+            try:
+                target = self._safe_local_path(rel)
+            except ValueError:
+                return False
             if target.exists() and target.is_file():
                 target.unlink()
                 return True

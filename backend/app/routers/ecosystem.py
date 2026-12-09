@@ -9,6 +9,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.models import EmergencyContact, User
 from app.db.session import get_db
 from app.deps import get_current_user, get_current_user_optional
@@ -147,7 +148,11 @@ async def _query_overpass(lat: float, lng: float, facility_type: str, radius_m: 
     """
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.post("https://overpass-api.de/api/interpreter", data={"data": ql})
+            resp = await client.post(
+                get_settings().overpass_api_url,
+                data={"data": ql},
+                headers={"User-Agent": "MediBridge-AI/1.0"},
+            )
             if resp.status_code != 200:
                 return []
             elements = resp.json().get("elements", [])
@@ -188,11 +193,13 @@ async def find_nearby_care(
 ):
     providers: List[dict] = []
     source = "pakistan_curated_directory"
+    live_ok = False
 
     if live_osm:
         providers = await _query_overpass(lat, lng, type, radius_m)
         if providers:
             source = "openstreetmap_overpass"
+            live_ok = True
 
     if not providers:
         for p in _FALLBACK_PROVIDERS:
@@ -210,6 +217,9 @@ async def find_nearby_care(
         "center": {"lat": lat, "lng": lng},
         "filter_type": type,
         "source": source,
+        # Lets the app say honestly whether results are live map data or the built-in directory.
+        "live_requested": live_osm,
+        "live_succeeded": live_ok,
         "results": providers,
     }
 

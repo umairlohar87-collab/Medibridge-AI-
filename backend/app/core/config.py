@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -52,6 +53,17 @@ class Settings(BaseSettings):
 
     tts_audio_dir: str = str(REPO_ROOT / "backend" / "generated_audio")
     google_places_api_key: str = ""
+    # Public overpass-api.de rate-limits/blocks heavy users; point this at your own instance in production.
+    overpass_api_url: str = "https://overpass-api.de/api/interpreter"
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalise_database_url(cls, v: str) -> str:
+        # Render/Heroku-style URLs (postgres://, postgresql://) -> SQLAlchemy psycopg 3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @property
     def cors_origin_list(self) -> List[str]:

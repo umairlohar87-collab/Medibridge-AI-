@@ -26,7 +26,7 @@ def check_medicine_interactions(
         clean = (raw_name or "").strip()
         if not clean:
             continue
-        match = match_medicine(clean, catalog=catalog, min_score=55.0)
+        match = match_medicine(clean, catalog=catalog, min_score=70.0)
         resolved.append(
             {
                 "input": clean,
