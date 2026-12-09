@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -119,6 +120,20 @@ class OfflineCacheService {
 
   static Future<void> setLanguage(String code) async {
     await Hive.box(settingsBoxName).put('preferred_language', code);
+  }
+
+  /// Random per-install identifier used for the guest session. Each install must get its own
+  /// value: a shared constant would put every user into the same account and expose their records.
+  static String getOrCreateDeviceId() {
+    final box = Hive.box(settingsBoxName);
+    final existing = box.get('device_id') as String?;
+    if (existing != null && existing.isNotEmpty) return existing;
+    final rnd = Random.secure();
+    final id = List<int>.generate(16, (_) => rnd.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    box.put('device_id', id);
+    return id;
   }
 
   static bool isOnboardingComplete() {

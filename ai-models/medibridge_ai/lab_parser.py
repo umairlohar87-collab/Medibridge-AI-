@@ -159,15 +159,26 @@ def parse_lab_report(raw_text: str, language: str = "en") -> LabReportResult:
 
     for line in lines:
         lower = line.lower()
+        # Pick the test whose alias match is the most specific (longest), so
+        # "Glycated Hemoglobin (HbA1c)" is read as HbA1c, not Hemoglobin.
+        best_entry = None
+        best_alias_match = None
         for entry in _LAB_TESTS:
-            aliases, canonical, low, high, unit, en_h, en_l, ur_h, ur_l, sd_h, sd_l = entry
-            if not any(re.search(rf"\b{re.escape(alias)}\b", lower) for alias in aliases):
-                continue
+            for alias in entry[0]:
+                m = re.search(rf"\b{re.escape(alias)}\b", lower)
+                if m and (best_alias_match is None or len(alias) > len(best_alias_match.group(0))):
+                    best_entry, best_alias_match = entry, m
+        if best_entry is None:
+            continue
 
-            # Extract the first numeric measurement after the test name (ignore ref range numbers)
+        for entry in (best_entry,):
+            aliases, canonical, low, high, unit, en_h, en_l, ur_h, ur_l, sd_h, sd_l = entry
+
+            # First standalone number after the test name. Digits glued to letters
+            # (the "1" in "HbA1c") are not measurements; ref-range numbers come later.
             val_match = re.search(
-                r"(?:" + "|".join(re.escape(a) for a in aliases) + r")[^0-9]{0,20}(\d+(?:,\d{3})*(?:\.\d+)?)",
-                lower,
+                r"(?<![a-z0-9.])(\d+(?:,\d{3})*(?:\.\d+)?)",
+                lower[best_alias_match.start():],
             )
             if not val_match:
                 continue

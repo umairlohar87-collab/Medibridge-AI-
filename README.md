@@ -14,6 +14,7 @@ MediBridge AI is a localized healthcare accessibility platform built for Pakista
 ```text
 medibridge-ai/
 ├── mobile/          # Flutter app (Android + iOS with full LTR/RTL support)
+├── web/             # React + three.js 3D web client (EN/UR/SD, RTL) — see web/README.md
 ├── backend/         # FastAPI (Python) REST API + business logic
 ├── ai-models/       # OCR, NLP prescription/lab parsing, translation, & TTS pipelines
 ├── database/        # PostgreSQL schemas, migrations, and Pakistani/DRAP medicine seed data
@@ -95,6 +96,16 @@ python database/seed.py
 
 uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
 ```
+
+### 1b. 3D Web Client
+
+```bash
+cd web
+npm install
+npm run dev   # http://localhost:5173 (API must allow this origin in CORS_ORIGINS)
+```
+
+Reports: [docs/IMPLEMENTATION_REPORT.md](docs/IMPLEMENTATION_REPORT.md) · [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md)
 
 ### 2. Run Automated Tests
 

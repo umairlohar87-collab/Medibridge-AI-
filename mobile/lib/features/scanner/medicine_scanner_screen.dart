@@ -47,6 +47,15 @@ class _MedicineScannerScreenState
             ocrText: ocrText,
             language: lang,
           );
+      if (res['needs_manual_input'] == true) {
+        // The server could not read the photo; never show a guessed medicine.
+        if (mounted) {
+          setState(() => _error = (res['notice'] ??
+                  'Could not read this photo. Please type the label text below.')
+              .toString());
+        }
+        return;
+      }
       if (mounted) {
         Navigator.of(context).push(
           MaterialPageRoute(

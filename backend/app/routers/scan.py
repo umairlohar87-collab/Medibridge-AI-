@@ -26,10 +26,18 @@ def _validate_lang(lang: str) -> str:
     clean = (lang or "en").lower().strip()
     if clean not in _VALID_LANGUAGES:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail="Unsupported language. Choose 'en', 'ur', or 'sd'.",
         )
     return clean
+
+
+def _require_input(file: Optional[UploadFile], *texts: Optional[str]) -> None:
+    if file is None and not any(t and t.strip() for t in texts):
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a photo (file) or the text from the label/document (ocr_text).",
+        )
 
 
 async def _maybe_save_upload(
@@ -41,7 +49,7 @@ async def _maybe_save_upload(
     data = await file.read()
     filename = file.filename or "scan.jpg"
     saved_url: Optional[str] = None
-    if user and data:
+    if user and data:  # user is None when the scan is not being saved: keep no copy of the photo
         upload_meta = storage_service.create_presigned_upload(
             user_id=user.id,
             filename=filename,
@@ -52,6 +60,12 @@ async def _maybe_save_upload(
         else:
             saved_url = upload_meta["file_url"]
     return data, filename, saved_url
+
+
+def _discard_unreadable_upload(result: dict, saved_url: Optional[str]) -> None:
+    """Delete the stored photo when nothing could be read from it, so no orphaned PHI is kept."""
+    if result.get("needs_manual_input") and saved_url:
+        storage_service.delete_object(saved_url)
 
 
 def _persist_encrypted_record(
@@ -88,7 +102,8 @@ async def scan_medicine(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     lang = _validate_lang(language)
-    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user)
+    _require_input(file, ocr_text)
+    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user if save_record else None)
     catalog = db.query(Medicine).all()
 
     result = _pipeline.analyze_medicine(
@@ -98,9 +113,10 @@ async def scan_medicine(
         language=lang,
         catalog=catalog,
     )
+    _discard_unreadable_upload(result, saved_url)
 
     record_id = None
-    if save_record:
+    if save_record and not result["needs_manual_input"]:
         record_id = _persist_encrypted_record(
             db=db,
             user=current_user,
@@ -137,7 +153,8 @@ async def scan_prescription(
     2) Resubmit with `corrected_text` -> final parsed schedule + interaction check + saved PHR record.
     """
     lang = _validate_lang(language)
-    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user)
+    _require_input(file, ocr_text, corrected_text)
+    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user if save_record else None)
     catalog = db.query(Medicine).all()
 
     result = _pipeline.analyze_prescription(
@@ -148,6 +165,7 @@ async def scan_prescription(
         language=lang,
         catalog=catalog,
     )
+    _discard_unreadable_upload(result, saved_url)
 
     # Cross-check extracted prescription medicines for drug interactions
     med_names = [item["medicine_name"] for item in result["items"]]
@@ -158,7 +176,7 @@ async def scan_prescription(
     )
 
     record_id = None
-    if save_record and (corrected_text is not None or ocr_text is not None or image_bytes is not None):
+    if save_record and not result["needs_manual_input"]:
         record_id = _persist_encrypted_record(
             db=db,
             user=current_user,
@@ -191,7 +209,8 @@ async def scan_lab_report(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     lang = _validate_lang(language)
-    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user)
+    _require_input(file, ocr_text)
+    image_bytes, filename, saved_url = await _maybe_save_upload(file, current_user if save_record else None)
 
     result = _pipeline.analyze_lab_report(
         image_bytes=image_bytes,
@@ -199,9 +218,10 @@ async def scan_lab_report(
         ocr_text_override=ocr_text,
         language=lang,
     )
+    _discard_unreadable_upload(result, saved_url)
 
     record_id = None
-    if save_record:
+    if save_record and not result["needs_manual_input"]:
         record_id = _persist_encrypted_record(
             db=db,
             user=current_user,

@@ -1,0 +1,55 @@
+# Render Blueprint for MediBridge AI.
+# Creates: managed PostgreSQL, the FastAPI backend (Docker), and the React web client (static site).
+# Deploy: Render dashboard -> New -> Blueprint -> select this repository. See docs/DEPLOYMENT.md.
+# Secrets marked `sync: false` are entered in the dashboard; they are never stored in this file.
+
+databases:
+  - name: medibridge-db
+    plan: free
+    databaseName: medibridge
+    user: medibridge
+
+services:
+  - type: web
+    name: medibridge-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: medibridge-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false # Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      - key: CORS_ORIGINS
+        sync: false # the web client's URL, e.g. https://<your-static-site>.onrender.com
+      - key: OCR_ENGINE
+        value: auto
+      - key: STORAGE_PROVIDER
+        value: local # files are lost on redeploy on the free plan; use s3 or cloudinary for persistence
+
+  - type: web
+    name: medibridge-web
+    runtime: static
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      # The web client calls /api/...; forward it to the backend (no CORS needed).
+      # If Render assigns the API a different URL, change the destination to match.
+      - type: rewrite
+        source: /api/*
+        destination: https://medibridge-api.onrender.com/*
+      # Single-page app: every other path serves index.html.
+      - type: rewrite
+        source: /*
+        destination: /index.html

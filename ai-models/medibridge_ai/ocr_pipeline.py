@@ -192,6 +192,16 @@ def _run_easyocr(image_bytes: bytes) -> Optional[str]:
         return None
 
 
+def _read_text_fixture(image_bytes: bytes) -> Optional[str]:
+    """Return the upload as text when it is plain readable text rather than an image binary."""
+    if image_bytes.startswith((b"\x89PNG", b"\xff\xd8\xff", b"%PDF", b"GIF8", b"RIFF", b"BM")):
+        return None
+    decoded = image_bytes.decode("utf-8", errors="ignore").strip()
+    if decoded and len(decoded) >= 6 and sum(ch.isalnum() for ch in decoded) / len(decoded) > 0.55:
+        return decoded
+    return None
+
+
 def _mock_ocr_from_context(
     image_bytes: Optional[bytes],
     filename: Optional[str],
@@ -283,10 +293,27 @@ def extract_text_from_image(
             engine_used = "easyocr"
             confidence = 0.91
 
-    if not extracted:
+    if not extracted and image_bytes:
+        # A plain-text fixture uploaded as a file is real content, not a guess: read it directly.
+        fixture_text = _read_text_fixture(image_bytes)
+        if fixture_text:
+            extracted = fixture_text
+            engine_used = "text_upload"
+            confidence = 0.95
+
+    if not extracted and engine == "mock":
+        # Explicit demo mode only (OCR_ENGINE=mock): return canned sample text so the UI can be demoed.
         extracted = _mock_ocr_from_context(image_bytes, filename, scan_type)
         engine_used = "mock_fallback"
         confidence = 0.75
+
+    if not extracted:
+        # No OCR engine could read the image. Never invent a result: ask the user to type the text.
+        return OCRExtractionResult(
+            raw_text="",
+            engine_used="unavailable",
+            confidence=0.0,
+        )
 
     return OCRExtractionResult(
         raw_text=extracted,

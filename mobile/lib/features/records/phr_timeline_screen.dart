@@ -53,11 +53,15 @@ class _PhrTimelineScreenState extends ConsumerState<PhrTimelineScreen> {
       ),
     );
     if (confirm == true) {
-      await ref.read(apiClientProvider).deleteMyData();
+      final serverPurged = await ref.read(apiClientProvider).deleteMyData();
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All personal health records purged.')),
+          SnackBar(
+            content: Text(serverPurged
+                ? 'All personal health records purged.'
+                : 'Deleted on this phone, but the server could not be reached. Try again when online.'),
+          ),
         );
       }
     }
